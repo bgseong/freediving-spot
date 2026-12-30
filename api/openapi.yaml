@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  title: Freediving Spot 검색
+  version: 0.1.0
+  description: 설계 초안. 예시는 실제 장소·예보와 무관하며 모든 시각은 UTC 오프셋을 포함한다.
+paths:
+  /api/v1/{mode}/spots/search:
+    post:
+      operationId: searchSpots
+      summary: 선택한 목적의 스팟을 일치 결과와 유사 결과로 분리한다
+      parameters:
+        - in: path
+          name: mode
+          required: true
+          schema: { $ref: '#/components/schemas/Mode' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Search' }
+            example:
+              country: KR
+              regionCode: KR-49
+              startsAt: '2027-06-12T09:00:00+09:00'
+              endsAt: '2027-06-12T12:00:00+09:00'
+              transport: car
+              access: open_at_visit
+              includeAdvisories: false
+              targetDepthM: 12
+              sstC: { min: 22, max: 25 }
+              weather: [clear, partly_cloudy]
+              maxCurrentMps: 0.3
+      responses:
+        '200':
+          description: 두 배열을 항상 반환한다. 장소 ID는 응답 전체에서 유일하다.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Results' }
+              example:
+                mode: freediving
+                asOf: '2027-06-11T18:00:00+09:00'
+                exact:
+                  - spotId: a
+                    nameKo: 가상 A만
+                    nameLocal: 가상 A만
+                    regionCode: KR-49
+                    timeZone: Asia/Seoul
+                    descriptionKo: 수심 연습 구간 A
+                    depth: { minM: 8, maxM: 15, datum: 가상 기준면, surveyedOn: '2027-04-02' }
+                    route:
+                      id: car-a
+                      transport: car
+                      instructionsKo: 주차 후 보행로를 따른다.
+                      parkingKo: 가상 주차장 A
+                      walkM: 180
+                      alwaysOpen: false
+                      opensAt: '2027-06-12T08:00:00+09:00'
+                      closesAt: '2027-06-12T17:00:00+09:00'
+                    advisories: []
+                    hours: &illustrativeHours
+                      - { at: '2027-06-12T09:00:00+09:00', weather: clear, sstC: 22, currentMps: 0.2 }
+                      - { at: '2027-06-12T10:00:00+09:00', weather: clear, sstC: 23, currentMps: 0.2 }
+                      - { at: '2027-06-12T11:00:00+09:00', weather: clear, sstC: 24, currentMps: 0.1 }
+                      - { at: '2027-06-12T12:00:00+09:00', weather: clear, sstC: 24, currentMps: 0.1 }
+                    sources: &illustrativeSources
+                      - { fields: [weather], kind: forecast, credit: 가상 기상 모델, url: 'https://example.org/weather', checkedAt: '2027-06-11T17:40:00+09:00' }
+                      - { fields: [sstC, currentMps], kind: forecast, credit: 가상 해양 모델, url: 'https://example.org/sea', checkedAt: '2027-06-11T17:30:00+09:00' }
+                      - { fields: [depth, route, notices, currentReview], kind: verified, credit: 가상 관리기관, url: 'https://example.org/review', checkedAt: '2027-06-11T17:20:00+09:00' }
+                    differences: []
+                similar:
+                  - spotId: b
+                    nameKo: 가상 B만
+                    nameLocal: 가상 B만
+                    regionCode: KR-49
+                    timeZone: Asia/Seoul
+                    descriptionKo: 수심 연습 구간 B
+                    depth: { minM: 8, maxM: 11, datum: 가상 기준면, surveyedOn: '2027-04-02' }
+                    route:
+                      id: car-b
+                      transport: car
+                      instructionsKo: 주차 후 보행로를 따른다.
+                      parkingKo: 가상 주차장 B
+                      walkM: 90
+                      alwaysOpen: false
+                      opensAt: '2027-06-12T08:00:00+09:00'
+                      closesAt: '2027-06-12T16:00:00+09:00'
+                    advisories: []
+                    hours: *illustrativeHours
+                    sources: *illustrativeSources
+                    differences:
+                      - { field: targetDepthM, reasonKo: '최대 11m, 목표보다 1m 얕음' }
+                excluded: { restricted: 1, missingData: 0, outsidePreferences: 0 }
+        '404':
+          description: 지원하지 않는 목적의 경로
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: UNKNOWN_MODE, messageKo: 펀다이빙이나 프리다이빙 중 하나를 선택해 주세요. }
+        '422':
+          description: 방문 순서·범위, 필터 값 또는 국가와 지역 조합 오류
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: INVALID_WINDOW, messageKo: 출발 시각은 도착 시각보다 늦어야 합니다. }
+        '503':
+          description: 전면 장애로 선택한 지역의 필수 자료를 평가할 수 없음
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { code: DATA_UNAVAILABLE, messageKo: 예보를 갱신하고 있습니다. 잠시 후 다시 시도해 주세요. }
+components:
+  schemas:
+    Mode:
+      type: string
+      enum: [fun, freediving]
+      description: 펀다이빙은 자유 탐방, 프리다이빙은 수심·기술 연습
+    Weather:
+      type: string
+      enum: [clear, partly_cloudy, overcast, rain]
+    Transport:
+      type: string
+      enum: [car, walk]
+    Search:
+      type: object
+      additionalProperties: false
+      required: [country, startsAt, endsAt, transport]
+      description: 현지 정시 단위. 현재부터 72시간 이내에 시작·종료하며 시작이 종료보다 앞선다.
+      properties:
+        country: { type: string, enum: [KR, JP] }
+        regionCode: { type: string, pattern: '^(KR|JP)-[0-9]{2}$', description: 국가에 속한 ISO 3166-2 지역 코드 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        transport: { $ref: '#/components/schemas/Transport' }
+        access: { type: string, enum: [open_at_visit, unrestricted_only], default: open_at_visit }
+        includeAdvisories: { type: boolean, default: false, description: 통제와 위험 경보에는 적용하지 않음 }
+        targetDepthM: { type: number, exclusiveMinimum: 0 }
+        sstC:
+          type: object
+          additionalProperties: false
+          required: [min, max]
+          description: 표층 수온 범위. min은 max 이하여야 한다.
+          properties:
+            min: { type: number }
+            max: { type: number }
+        weather:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Weather' }
+        maxCurrentMps: { type: number, minimum: 0, description: 조석을 포함한 표층 합성 유속 상한 }
+    Results:
+      type: object
+      required: [mode, asOf, exact, similar, excluded]
+      properties:
+        mode: { $ref: '#/components/schemas/Mode' }
+        asOf: { type: string, format: date-time }
+        exact:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Spot' }
+              - properties:
+                  differences: { type: array, maxItems: 0 }
+        similar:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/Spot' }
+              - properties:
+                  differences: { type: array, minItems: 1, maxItems: 1 }
+        excluded:
+          type: object
+          description: 요청한 목적·지역 안에서 한 지점당 최초 제외 사유 한 건
+          required: [restricted, missingData, outsidePreferences]
+          properties:
+            restricted: { type: integer, minimum: 0 }
+            missingData: { type: integer, minimum: 0 }
+            outsidePreferences: { type: integer, minimum: 0 }
+    Spot:
+      type: object
+      required: [spotId, nameKo, nameLocal, regionCode, timeZone, descriptionKo, route, advisories, hours, sources, differences]
+      properties:
+        spotId: { type: string }
+        nameKo: { type: string }
+        nameLocal: { type: string }
+        regionCode: { type: string }
+        timeZone: { type: string, description: IANA 시간대 }
+        descriptionKo: { type: string }
+        depth:
+          type: object
+          required: [minM, maxM, datum, surveyedOn]
+          properties:
+            minM: { type: number, minimum: 0 }
+            maxM: { type: number, minimum: 0 }
+            datum: { type: string }
+            surveyedOn: { type: string, format: date }
+        route: { $ref: '#/components/schemas/Route' }
+        advisories: { type: array, items: { type: string } }
+        hours:
+          type: array
+          minItems: 2
+          description: 도착과 출발 정시를 포함한 예보. 선택하지 않은 항목이 누락되면 자료 없음으로 표시한다.
+          items: { $ref: '#/components/schemas/Hour' }
+        sources:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Source' }
+        differences:
+          type: array
+          items:
+            type: object
+            required: [field, reasonKo]
+            properties:
+              field: { type: string, enum: [targetDepthM, sstC, weather] }
+              reasonKo: { type: string, minLength: 1 }
+    Route:
+      type: object
+      required: [id, transport, instructionsKo, walkM, alwaysOpen, opensAt, closesAt]
+      if:
+        properties:
+          transport: { const: car }
+      then:
+        required: [parkingKo]
+      properties:
+        id: { type: string }
+        transport: { $ref: '#/components/schemas/Transport' }
+        instructionsKo: { type: string }
+        parkingKo: { type: string, minLength: 1 }
+        walkM: { type: integer, minimum: 0 }
+        alwaysOpen: { type: boolean }
+        entrance:
+          type: object
+          description: 공개가 허용된 진입로의 WGS84 좌표
+          required: [latitude, longitude]
+          properties:
+            latitude: { type: number, minimum: -90, maximum: 90 }
+            longitude: { type: number, minimum: -180, maximum: 180 }
+        opensAt: { type: string, format: date-time, description: 확인한 개방 구간 시작 }
+        closesAt: { type: string, format: date-time, description: 확인한 개방 구간 끝. 상시 개방은 확인 기한으로 표시 }
+    Hour:
+      type: object
+      required: [at, weather]
+      properties:
+        at: { type: string, format: date-time }
+        weather: { $ref: '#/components/schemas/Weather' }
+        sstC: { type: number }
+        windMps: { type: number, minimum: 0 }
+        rainMm: { type: number, minimum: 0 }
+        currentMps: { type: number, minimum: 0, description: 지점별 검토를 통과한 값만 제공 }
+        currentToDeg: { type: number, minimum: 0, exclusiveMaximum: 360 }
+        waveM: { type: number, minimum: 0 }
+    Source:
+      type: object
+      required: [fields, kind, credit, url, checkedAt]
+      properties:
+        fields: { type: array, minItems: 1, items: { type: string } }
+        kind: { type: string, enum: [forecast, verified] }
+        credit: { type: string, description: 제공처·모델명과 필수 출처 문구 }
+        url: { type: string, format: uri }
+        licenseUrl: { type: string, format: uri }
+        checkedAt: { type: string, format: date-time }
+        issuedAt: { type: string, format: date-time }
+        gridInfo: { type: string, description: 실제 격자 위치와 해상도 }
+    Error:
+      type: object
+      required: [code, messageKo]
+      properties:
+        code: { type: string }
+        messageKo: { type: string }
